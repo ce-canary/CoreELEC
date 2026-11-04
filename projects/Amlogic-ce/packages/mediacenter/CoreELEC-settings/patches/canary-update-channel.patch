@@ -1,0 +1,84 @@
+--- a/src/resources/lib/modules/updates.py
++++ b/src/resources/lib/modules/updates.py
+@@ -334,6 +334,12 @@
+             if not value is None:
+                 self.struct['update']['settings']['CustomChannel3']['value'] = value
+ 
++            # canary: not saved, so going back to a nightly keeps the user's settings
++            self.struct['update']['settings']['AutoUpdate']['value'] = 'manual'
++            self.struct['update']['settings']['ShowCustomChannels']['value'] = '1'
++            self.struct['update']['settings']['CustomChannel1']['value'] = 'https://raw.githubusercontent.com/ce-canary/canary/main/update-channel/canary-22.json'
++            self.struct['update']['settings']['Channel']['value'] = 'Canary-22'
++
+             self.update_json = self.build_json()
+ 
+             self.struct['update']['settings']['Channel']['values'] = self.get_channels()
+@@ -368,6 +374,9 @@
+     def set_value(self, listItem):
+         try:
+             self.oe.dbg_log('updates::set_value', 'enter_function', self.oe.LOGDEBUG)
++            # canary: a cancelled dialog must not save a forced value
++            if listItem.getProperty('value') == str(self.struct[listItem.getProperty('category')]['settings'][listItem.getProperty('entry')]['value']):
++                return
+             self.struct[listItem.getProperty('category')]['settings'][listItem.getProperty('entry')]['value'] = listItem.getProperty('value')
+             self.oe.write_setting('updates', listItem.getProperty('entry'), str(listItem.getProperty('value')))
+             self.oe.dbg_log('updates::set_value', 'exit_function', self.oe.LOGDEBUG)
+@@ -498,6 +507,8 @@
+             self.oe.dbg_log('updates::build_json', 'enter_function', self.oe.LOGDEBUG)
+             update_json = self.get_json()
+             if self.struct['update']['settings']['ShowCustomChannels']['value'] == '1':
++                if update_json is None:
++                    update_json = {}
+                 custom_urls = []
+                 for i in 1,2,3:
+                     custom_urls.append(self.struct['update']['settings']['CustomChannel' + str(i)]['value'])
+@@ -595,25 +606,37 @@
+             if hasattr(self, 'update_in_progress'):
+                 self.oe.dbg_log('updates::check_updates_v2', 'Update in progress (exit)', self.oe.LOGDEBUG)
+                 return
+-            update_json = self.fetch_update_json()
+-            self.oe.dbg_log('updates::check_updates_v2', 'RESULT: %s' % repr(update_json), self.oe.LOGDEBUG)
+-            if update_json != '':
+-                update_json = json.loads(update_json)
++            # canary: the stock request still carries the stats, but the server offers a canary
++            # version nothing, so the selected channel offers its newest build
++            self.fetch_update_json()
++            update_json = self.build_json()
++            channel = self.struct['update']['settings']['Channel']['value']
++            if not update_json is None and channel in update_json and self.oe.ARCHITECTURE in update_json[channel]['project']:
++                releases = update_json[channel]['project'][self.oe.ARCHITECTURE]['releases']
++                builds = [releases[i]['file']['name'] for i in sorted(releases, key=int)]
++                running = '-'.join([self.oe.DISTRIBUTION, self.oe.ARCHITECTURE, self.oe.VERSION]) + '.tar'
++                # canary: builds order by the date and -N of their canary name; a test build
++                # (-testN) or any other name gets no offer, so nothing is ever downgraded
++                ranked = []
++                for build in [running] + builds:
++                    match = re.search(r'_canary_(\d{8})(?:-(\d+))?\.tar$', build)
++                    if match:
++                        ranked.append((match.group(1), int(match.group(2) or 1), build))
++                self.oe.dbg_log('updates::check_updates_v2', 'RESULT: %s in %s' % (running, repr(builds)), self.oe.LOGDEBUG)
+                 self.last_update_check = time.time()
+-                if 'update' in update_json['data'] and 'folder' in update_json['data']:
+-                    self.update_file = self.UPDATE_DOWNLOAD_URL % (update_json['data']['host'], update_json['data']['folder'], update_json['data']['update'])
++                if ranked and ranked[0][2] == running and max(ranked)[:2] > ranked[0][:2]:
++                    self.update_file = update_json[channel]['url'] + max(ranked)[2]
+                     if self.struct['update']['settings']['UpdateNotify']['value'] == '1':
+                         self.oe.notify(self.oe._(32363), self.oe._(32364))
+                     if self.struct['update']['settings']['AutoUpdate']['value'] == 'auto' and force == False:
+                         self.update_in_progress = True
+                         self.do_autoupdate(None, True)
+                     else:
+-                        if self.oe.BUILD == 'official':
+-                            if self.struct['update']['settings']['UpdateNotify']['value'] == '1':
+-                                ceUpdate = xbmcgui.Dialog().yesno(self.oe._(33534), self.oe._(33535))
+-                                if(ceUpdate):
+-                                    self.update_in_progress = True
+-                                    self.do_autoupdate(None, True)
++                        if self.struct['update']['settings']['UpdateNotify']['value'] == '1':
++                            ceUpdate = xbmcgui.Dialog().yesno(self.oe._(33534), self.oe._(33535))
++                            if(ceUpdate):
++                                self.update_in_progress = True
++                                self.do_autoupdate(None, True)
+             self.oe.dbg_log('updates::check_updates_v2', 'exit_function', self.oe.LOGDEBUG)
+         except Exception as e:
+             self.oe.dbg_log('updates::check_updates_v2', 'ERROR: (' + repr(e) + ')')
