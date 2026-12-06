@@ -1,0 +1,75 @@
+From 75b18413eb3e088fd1269458b22fe7554ba5a0ae Mon Sep 17 00:00:00 2001
+From: matthane <matthan.evans@icloud.com>
+Date: Sat, 5 Dec 2026 22:40:00 -0600
+Subject: [PATCH] bluray: raise a play mark at the seek position
+
+A play mark on the packet a seek or playlist start reads from is never
+raised. A BD-J menu that seeks to such a mark and waits for it never
+sees it, so Avatar 3D shows no menu buttons when it returns. BD-J also
+reports a chapter's entry mark at each chapter change of a movie title,
+even where playback never reaches that mark.
+---
+ .../media/content/playlist/Handler.java       | 27 -------------------
+ src/libbluray/bluray.c                        |  2 +-
+ 2 files changed, 1 insertion(+), 28 deletions(-)
+
+diff --git a/src/libbluray/bdj/java/org/videolan/media/content/playlist/Handler.java b/src/libbluray/bdj/java/org/videolan/media/content/playlist/Handler.java
+index 8e648b4dbd..7dfa4725b1 100644
+--- a/src/libbluray/bdj/java/org/videolan/media/content/playlist/Handler.java
++++ b/src/libbluray/bdj/java/org/videolan/media/content/playlist/Handler.java
+@@ -277,39 +277,12 @@ public class Handler extends BDHandler {
+         }
+     }
+ 
+-    BDLocator lastMarkLocator = null;
+-    protected void doChapterReached(int chapter) {
+-        if (chapter <= 0)
+-            return;
+-        chapter--;
+-        synchronized (this) {
+-            if (pi == null)
+-                return;
+-            org.videolan.TIMark[] marks = pi.getMarks();
+-            if (marks == null)
+-                return;
+-            for (int i = 0, j = 0; i < marks.length; i++) {
+-                if (marks[i].getType() == org.videolan.TIMark.MARK_TYPE_ENTRY) {
+-                    if (j == chapter) {
+-                        if (currentLocator == null || lastMarkLocator != currentLocator || i != currentLocator.getMarkId()) {
+-                            ((PlaybackControlImpl)controls[9]).onMarkReach(i);
+-                        }
+-                        return;
+-                    }
+-                    j++;
+-                }
+-            }
+-        }
+-    }
+-
+     protected void doMarkReached(int param) {
+         synchronized (this) {
+         ((PlaybackControlImpl)controls[9]).onMarkReach(param);
+ 
+         if (currentLocator != null)
+             currentLocator.setMarkId(param);
+-
+-        lastMarkLocator = currentLocator;
+         }
+     }
+ 
+diff --git a/src/libbluray/bluray.c b/src/libbluray/bluray.c
+index 4ec62f8067..81d6f4b408 100644
+--- a/src/libbluray/bluray.c
++++ b/src/libbluray/bluray.c
+@@ -2218,7 +2218,7 @@ static void _find_next_playmark(BLURAY *bd)
+     bd->next_mark_pos = (uint64_t)-1;
+     for (ii = 0; ii < bd->title->mark_list.count; ii++) {
+         uint64_t pos = (uint64_t)bd->title->mark_list.mark[ii].title_pkt * 192L;
+-        if (pos > bd->s_pos) {
++        if (pos >= bd->s_pos) {
+             bd->next_mark = ii;
+             bd->next_mark_pos = pos;
+             break;
+-- 
+2.43.0
+
