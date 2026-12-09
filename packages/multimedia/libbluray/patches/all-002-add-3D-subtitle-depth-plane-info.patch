@@ -305,7 +305,7 @@ index 9ba0168..7ed4711 100644
  
  /** Testing/debugging: Parse clip information (CLPI) file */
  BD_PUBLIC struct clpi_cl *bd_read_clpi(const char *clpi_file);
-+const struct clpi_cl *bd_get_clpi_file(BLURAY *bd, const char *file);
++BD_PUBLIC const struct clpi_cl *bd_get_clpi_file(BLURAY *bd, const char *file);
  
  /**
   *
